@@ -1,0 +1,10 @@
+{
+  "name": "certificate-client",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "ethers": "^6.13.5"
+  }
+}

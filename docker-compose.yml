@@ -1,0 +1,28 @@
+services:
+  hardhat:
+    image: node:20
+    working_dir: /workspace
+    volumes:
+      - ./dapp:/workspace
+    ports:
+      - "8545:8545"
+    networks: [certnet]
+    command: >
+      bash -lc "npm ci && npx hardhat node --hostname 0.0.0.0"
+
+  client:
+    image: node:20
+    working_dir: /app
+    volumes:
+      - ./client:/app
+    environment:
+      RPC_URL: http://hardhat:8545
+      CONTRACT_ADDRESS: "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+    depends_on: 
+      - hardhat
+    networks: [certnet]
+    command: ["bash", "-lc", "npm ci && npm run start"]
+
+networks:
+  certnet:
+    name: certnet
