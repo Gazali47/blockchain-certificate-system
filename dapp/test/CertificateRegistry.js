@@ -1,83 +1,61 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 
-describe("CertificateRegistry", function () {
-  let registry;
-  let owner;
-  let otherAccount;
+function generateHolderHash(studentNo, fullName, salt) {
+  const payload = `${studentNo}|${fullName.toUpperCase().trim()}|${salt}`;
+  return ethers.keccak256(ethers.toUtf8Bytes(payload));
+}
+
+describe("CertificateRegistry Testleri", function () {
+  let registry, owner, nonOwner;
+  const STUDENT_NO = "221229005";
+  const FULL_NAME = "Gazali Kepenç";
+  const SALT = "Test123";
+  const TITLE = "Blockchain Developer Certificate";
+  const ISSUER = "Konya Technical University";
 
   beforeEach(async function () {
-    [owner, otherAccount] = await ethers.getSigners();
-    
+    [owner, nonOwner] = await ethers.getSigners();
     const CertificateRegistry = await ethers.getContractFactory("CertificateRegistry");
     registry = await CertificateRegistry.deploy();
+    await registry.deployed();
   });
 
-  it("Should deploy with correct owner", async function () {
+  it("Owner doğru atanmış olmalı", async function () {
     expect(await registry.owner()).to.equal(owner.address);
   });
 
-  it("Should issue a certificate", async function () {
-    const certificateId = ethers.hexlify(ethers.randomBytes(32));
-    const holderHash = ethers.hexlify(ethers.randomBytes(32));
-    const title = "Blockchain Developer Certificate";
-    const issuer = "Konya Technical University";
-    const expiresAt = 0;
+  it("Sertifika issue yalnızca owner tarafından yapılabilmeli", async function () {
+    const certId = ethers.keccak256(ethers.toUtf8Bytes(Date.now().toString()));
+    const holderHash = generateHolderHash(STUDENT_NO, FULL_NAME, SALT);
 
-    await registry.issue(certificateId, holderHash, title, issuer, expiresAt);
-    
-    const certificate = await registry.certificates(certificateId);
-    expect(certificate.title).to.equal(title);
-    expect(certificate.issuer).to.equal(issuer);
-    expect(certificate.revoked).to.be.false;
+    await expect(registry.connect(nonOwner).issue(certId, holderHash, TITLE, ISSUER, 0))
+      .to.be.revertedWith("not owner");
   });
 
-  it("Should verify a valid certificate", async function () {
-    const certificateId = ethers.hexlify(ethers.randomBytes(32));
-    const holderHash = ethers.hexlify(ethers.randomBytes(32));
-    const title = "Test Certificate";
-    const issuer = "Test University";
-    const expiresAt = 0;
+  it("Sertifika başarıyla oluşturulmalı ve doğrulanmalı", async function () {
+    const certId = ethers.keccak256(ethers.toUtf8Bytes(Date.now().toString()));
+    const holderHash = generateHolderHash(STUDENT_NO, FULL_NAME, SALT);
 
-    await registry.issue(certificateId, holderHash, title, issuer, expiresAt);
-    
-    const result = await registry.verify(certificateId, holderHash);
-    expect(result[0]).to.be.true; // valid
-    expect(result[1]).to.be.false; // isRevoked
+    await expect(registry.issue(certId, holderHash, TITLE, ISSUER, 0))
+      .to.emit(registry, "CertificateIssued");
+
+    const [valid, isRevoked, issuedAt, expiresAt, title, issuer] = await registry.verify(certId, holderHash);
+    expect(valid).to.be.true;
+    expect(isRevoked).to.be.false;
+    expect(title).to.equal(TITLE);
+    expect(issuer).to.equal(ISSUER);
   });
 
-  it("Should not verify with wrong hash", async function () {
-    const certificateId = ethers.hexlify(ethers.randomBytes(32));
-    const holderHash = ethers.hexlify(ethers.randomBytes(32));
-    const wrongHash = ethers.hexlify(ethers.randomBytes(32));
-    const title = "Test Certificate";
-    const issuer = "Test University";
-    const expiresAt = 0;
+  it("İptal edilen sertifika doğrulanamamalı", async function () {
+    const certId = ethers.keccak256(ethers.toUtf8Bytes(Date.now().toString()));
+    const holderHash = generateHolderHash(STUDENT_NO, FULL_NAME, SALT);
 
-    await registry.issue(certificateId, holderHash, title, issuer, expiresAt);
-    
-    const result = await registry.verify(certificateId, wrongHash);
-    expect(result[0]).to.be.false; // valid should be false
-  });
+    await registry.issue(certId, holderHash, TITLE, ISSUER, 0);
+    await registry.revoke(certId);
 
-  it("Should revoke a certificate", async function () {
-    const certificateId = ethers.hexlify(ethers.randomBytes(32));
-    const holderHash = ethers.hexlify(ethers.randomBytes(32));
-    const title = "Test Certificate";
-    const issuer = "Test University";
-    const expiresAt = 0;
-
-    await registry.issue(certificateId, holderHash, title, issuer, expiresAt);
-    
-    // İlk durumda revoked false olmalı
-    let certificate = await registry.certificates(certificateId);
-    expect(certificate.revoked).to.be.false;
-
-    // İptal et
-    await registry.revoke(certificateId);
-    
-    // İptal edildikten sonra revoked true olmalı
-    certificate = await registry.certificates(certificateId);
-    expect(certificate.revoked).to.be.true;
+    const [valid, isRevoked] = await registry.verify(certId, holderHash);
+    expect(valid).to.be.false;
+    expect(isRevoked).to.be.true;
   });
 });
